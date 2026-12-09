@@ -30,6 +30,7 @@ from caseio import (  # noqa: E402
 )
 from evidence import build_evidence_table, claim_coverage, verify_evidence  # noqa: E402
 from export import export_figure  # noqa: E402
+from extract import auto_graph_from_sources, normalize_graph_input  # noqa: E402
 from fonts import probe_environment, select_font  # noqa: E402
 from source_edit import apply_svg_edits  # noqa: E402
 from svg import effective_encoding, render_svg  # noqa: E402
@@ -211,7 +212,13 @@ def main() -> int:
         probe = probe_environment()
         write_json(out_dir / "probe.json", probe)
         template = load_template()
-        draft = draft_from_case(case, template)
+        has_embedded_graph = isinstance(case.get("graph"), dict) or ({"entities", "nodes"} & set(case) and {"edges", "relations", "interactions"} & set(case))
+        draft = normalize_graph_input(draft_from_case(case, template), template)
+        preloaded_docs = None
+        recover_from_sources = not has_embedded_graph and not args.graph and not (work_dir / "graph.json").is_file()
+        if recover_from_sources:
+            preloaded_docs = discover_sources(case_path, case)
+            draft = auto_graph_from_sources(case_id, preloaded_docs, template)
         write_json(out_dir / "graph.draft.json", draft)
         brief = {
             "case_id": case_id,
@@ -236,7 +243,7 @@ def main() -> int:
         graph_path = resolve_graph_path(args, work_dir, case)
         graph: dict[str, Any] | None = None
         if args.prepare:
-            docs = discover_sources(case_path, case, draft.get("sources"))
+            docs = preloaded_docs if preloaded_docs is not None else discover_sources(case_path, case, draft.get("sources"))
             source_records = [doc.record() for doc in docs]
             result["sources"] = source_records
             write_json(out_dir / "source_index.json", source_records)
@@ -259,10 +266,12 @@ def main() -> int:
                 base_missing.append(missing("graph", f"No valid reviewed graph object at {graph_path}."))
         elif isinstance(case.get("graph"), dict):
             graph = copy.deepcopy(case["graph"])
-        elif "entities" in case and "edges" in case:
+        elif ({"entities", "nodes"} & set(case) and {"edges", "relations", "interactions"} & set(case)):
             graph = copy.deepcopy(case)
+        elif draft.get("entities") or draft.get("edges"):
+            graph = copy.deepcopy(draft)
         else:
-            base_missing.append(missing("graph", "No reviewed graph.json was supplied and the case has no embedded entities/edges graph."))
+            base_missing.append(missing("graph", "No reviewed graph, structured input graph, or supported explicit source relationships were available."))
         result["parse"] = {"status": "partial" if notes or base_missing else "ok", "notes": notes}
         if graph is None:
             result["case_status"] = result["status"] = "blocked"
@@ -273,7 +282,7 @@ def main() -> int:
             write_json(out_dir / "result.json", result)
             return 0
         # Merge only technical defaults. Scientific entities, relations, names, and evidence stay source-bound.
-        graph = copy.deepcopy(graph)
+        graph = normalize_graph_input(copy.deepcopy(graph), template)
         graph.setdefault("case_id", case_id)
         graph.setdefault("title", case.get("title", "Source-bound biological mechanism"))
         graph.setdefault("mode", "create")
@@ -292,7 +301,7 @@ def main() -> int:
         result["verification"] = [{"check": "reviewed graph loaded", "result": "pass", "detail": "Graph loaded; scientific checks are recorded separately."}]
         apply_output_contract(result, raw_contract, graph)
         write_json(out_dir / "result.json", result)
-        docs = discover_sources(case_path, case, graph.get("sources"))
+        docs = preloaded_docs if preloaded_docs is not None and not graph.get("sources") else discover_sources(case_path, case, graph.get("sources"))
         source_records = [doc.record() for doc in docs]
         supplied_sources = graph.get("sources") if isinstance(graph.get("sources"), list) else []
         for supplied in supplied_sources:
@@ -326,6 +335,15 @@ def main() -> int:
             uncertainty.append({"item": "case_id", "reason": f"Graph case_id={graph.get('case_id')} differs from case case_id={case_id}."})
         checks = verify_graph(graph)
         checks.append({"check": "graph/case identity consistent", "result": "pass" if graph.get("case_id") in (None, case_id) else "fail", "detail": f"case_id={case_id}; graph.case_id={graph.get('case_id')}"})
+        extraction = graph.get("_extraction") if isinstance(graph.get("_extraction"), dict) else {}
+        if extraction.get("review_required"):
+            reviewed = extraction.get("reviewed") is True
+            checks.append({"check": "automatic extraction reviewed against originals", "result": "pass" if reviewed else "fail", "detail": "Set _extraction.reviewed=true only after the Agent compares every recovered entity and edge with the actual sources."})
+        if any(item.get("type_confirmed") is False for item in graph.get("entities", [])):
+            reviewed = extraction.get("reviewed") is True
+            checks.append({"check": "provisional entity classes confirmed", "result": "pass" if reviewed else "fail", "detail": "Provisional protein classes in the prose fallback require Agent review; structured or explicit classes need no such waiver."})
+        unassigned = [item.get("id") for item in graph.get("entities", []) if item.get("compartment") == "unassigned" or item.get("compartment_confirmed") is False]
+        checks.append({"check": "source-supported compartments assigned", "result": "pass" if not unassigned else "fail", "detail": f"Unconfirmed compartments={unassigned}; location ambiguity remains visible and blocks complete status."})
         checks.extend(claim_coverage(graph))
         checks.extend(verify_evidence(evidence_table, docs))
         fig_path = out_dir / "figure.svg"
