@@ -1,41 +1,27 @@
 ---
 name: pathway-evidence
-description: Use when asked to create or edit an editable biological mechanism, signaling, pathway, receptor, intracellular-cascade, or transcription diagram from provided scientific material. Reads /input/case.json and task.md, preserves source evidence, and writes /app/output/result.json with editable SVG and rendered exports. Do not use for statistical analysis, generic data charts, slides, or decorative images without biological sources.
+description: Use to create or edit an editable biological mechanism, signaling, pathway, receptor, intracellular-cascade, or transcription diagram from provided scientific material. Reads /input/case.json and task.md and writes /app/output/result.json, editable SVG, and rendered exports. Not for statistics, generic data charts, slides, or decorative images without biological sources.
 ---
 
-# Evidence-bound pathway diagrams
+# Evidence-bound pathway diagram
 
-Work from the actual case and original sources, never from the topic label or remembered pathway content. Keep gene symbols italic, proteins upright, and species prefixes verbatim. Do not infer an entity, direction, compartment, quantity, or relation that the material does not support.
+Read the actual case, task, contract, and original files. Never infer pathway facts from its topic or from memorized biology. Resolve `SKILL_DIR` to this Skill's directory; all commands below process one case.
 
-## Workflow
+## Required workflow
 
-1. Read `/input/case.json`, `/input/task.md`, and all supplied source/artifact files. Copy every `output_contract` key verbatim; inspect the actual requested edit and export constraints. Resolve `SKILL_DIR` to this loaded Skill's directory.
-2. Run `python3 "$SKILL_DIR/run.py" --case /input/case.json --out /app/output --prepare`. This saves `probe.json`, `source_index.json`, `graph.draft.json`, and an honest incomplete `result.json` before detailed work.
-3. Review the draft against `/app/output/source_index.json` and the original files. Write `/app/work/graph.json` using `schema/graph.schema.json`. Supply every supported entity and directed edge, all four applicable zones, `legend_encoding`, `contract_values`, uncertainty, and change records. Each scientific claim needs an evidence object with a source locator and verbatim quote; semantic analysis remains the Agent's responsibility.
-4. For a source-preserving edit, set `mode="edit"`, retain the supplied `base_svg`, and use explicit `edits` targeting existing SVG element IDs. Never replace an editable source with a raster image. Describe the complete post-edit scientific graph for verification.
-5. Run `python3 "$SKILL_DIR/run.py" --case /input/case.json --out /app/output --graph /app/work/graph.json`. If no `--graph` is supplied, `/app/work/graph.json` is detected automatically; a graph already embedded in the case is also accepted.
-6. Inspect `figure.png`, `figure.svg`, `entities.json`, `edges.json`, `legend_encoding.json`, `verification.json`, and `result.json`. Correct source- or layout-related failures and rerun. Do not merely change the status.
+1. Run `python3 "$SKILL_DIR/run.py" --case /input/case.json --out /app/output --prepare`. Read `probe.json`, `source_index.json`, `graph.draft.json`, and the originals. The draft recovers explicit relationships only; it is not a finished scientific answer.
+2. Create `/app/work/graph.json` using `schema/graph.schema.json`, starting from the draft. Correct every entity kind/name, relation kind/direction, and zone against the originals. Use the four zones, mark true transmembrane proteins, keep genes italic/proteins upright and species prefixes verbatim, and add verbatim evidence locators. Fill `contract_values` for every contract field not mapped automatically. After comparison with the originals, set `_extraction.reviewed=true` if that review flag exists; unresolved facts stay in `uncertainty` or `missing_information`.
+3. Run `python3 "$SKILL_DIR/run.py" --case /input/case.json --out /app/output --graph /app/work/graph.json`. If time is short, the same command without `--graph` uses conventional/embedded graphs or the conservative extraction fallback; an unreviewed fallback must remain incomplete.
+4. Inspect `figure.png`, editable `figure.svg`, evidence/entity/edge tables, `legend_encoding.json`, `verification.json`, and `result.json`. Fix scientific and layout failures and rerun; never merely change the status.
 
-## Validation
+For a source-preserving edit, set `mode=edit`, retain the existing `base_svg`, describe the post-edit graph, and use `edits` only on actual SVG element IDs. Describe every graph after editing even when the visual change is small.
 
-- Root-level `result.json` contains `case_id` and every output-contract key; use `contract_values` for fields whose automatic mapping is uncertain.
-- Every node and edge has a unique ID; edge kinds are only `activate`, `inhibit`, `bind`, `modify`, or `transport`, and endpoints exist.
-- Transmembrane entities intersect the membrane band; genes are italic and proteins upright; entity classes use shapes as well as color.
-- Generate the legend from `legend_encoding.json`; shape, line terminal, dash, color, width, and size must match their declared data fields.
-- Every evidence quote is recoverable from the cited source. Missing or contradictory evidence is recorded, not silently repaired.
-- SVG text remains editable and layered. PDF/PNG must be real nonblank exports; inspect font substitution, dimensions, and overlap checks.
+## Acceptance
 
-## Failure modes
+- Mirror `case_id` and every `output_contract` key at the root of `result.json`; parse status and case status are separate.
+- Use only activate/inhibit/bind/modify/transport edges with existing endpoints. Generate legend and marks from one encoding table, with shape as well as color.
+- Membrane-spanning geometry crosses the membrane band. No unsupported relation, quantity, clone of a gene as a protein, or silently normalized label is allowed.
+- Evidence quotes must be recoverable at their cited source/page/field; quantitative values must occur in their evidence. Preserve text, layers, and IDs in SVG and export a real nonblank PDF/PNG.
+- Missing required input means `blocked`; failed validation or export means `incomplete`. Keep valid partial artifacts and the exact reason. Fonts/renderers use only the recorded fallbacks in `METHOD.md`.
 
-| Symptom | Required action |
-|---|---|
-| Required case field or source is absent | Save `missing_information` and use `case_status=blocked`. |
-| Direction, entity identity, or compartment is ambiguous | Preserve the source wording, add `uncertainty`, and omit unsupported claims. |
-| A quote cannot be found | Correct the locator/quote against the original source; do not paraphrase it into a quotation. |
-| Renderer or font is unavailable | Use the recorded fallback; if preview/export fails, retain valid SVG and mark the case incomplete. |
-| Edit target is absent or layout is unreadable | Report the exact limit and do not claim a completed edit. |
-| Budget is nearly exhausted | Keep the prepared partial result and valid intermediate files; improve only verified artifacts. |
-
-## Scope and maintenance
-
-The renderer uses deterministic coordinates and a single graph/encoding source so a label or relation can be changed without redrawing unrelated elements. It supports linear, branched, feedback, multi-compartment, quantitative-encoding, and explicit source-SVG edit workflows. Excessively dense or notation-specific diagrams may need manual layout coordinates; disclose that limit rather than hiding collisions. Dependencies, degradation behavior, schemas, examples, and maintenance rules are documented in `METHOD.md`.
+See `METHOD.md` for the intermediate representation, source-edit contract, degradation chain, examples, maintenance, and density limits. `examples/` contains only a marked synthetic fixture, never a formal case answer.
