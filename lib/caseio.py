@@ -165,7 +165,11 @@ def _walk_source_refs(value: Any, key: str = "") -> Iterable[tuple[str, Any]]:
             if child_key in source_keys:
                 yield from _walk_source_refs(child, child_key)
             elif child_key in path_keys and isinstance(child, str):
-                yield child, {"kind": "path"}
+                # In graph data, edge.source is often a node ID (e.g. "A"), not a file.
+                # Only explicit path fields or path-shaped source strings create file reads.
+                path_shaped = child_key != "source" or bool(re.search(r"\.[A-Za-z0-9]{1,6}(?:$|[?#])|[/\\]", child))
+                if path_shaped:
+                    yield child, {"kind": "path"}
             elif isinstance(child, (dict, list)) and child_key not in {"graph", "output_contract", "contract", "contracts"}:
                 yield from _walk_source_refs(child, child_key)
     elif isinstance(value, list):
