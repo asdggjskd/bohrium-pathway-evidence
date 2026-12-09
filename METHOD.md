@@ -9,7 +9,9 @@ python3 run.py --case /input/case.json --out /app/output --prepare
 python3 run.py --case /input/case.json --out /app/output --graph /app/work/graph.json
 ```
 
-Preparation inventories sources and writes a minimal incomplete result. The second call uses only files available at runtime. It writes intermediate `brief.json`, `graph.json`, `entities.json`, `edges.json`, `legend_encoding.json`, then editable `figure.svg`, real exports when a renderer is available, and `result.json`. An optional `--work-dir` defaults to `/app/work` when writable and otherwise to `<out>/work`. No network, external API, LLM service, login, or persistent user state is used.
+Preparation inventories sources and writes a minimal incomplete result plus an editable draft. Explicit `nodes/entities` and `relations/edges/interactions` inputs are normalized through controlled field/vocabulary mappings. When no reviewed or structured graph exists, a conservative fallback recovers only supported explicit relationship sentences. It does not add remembered pathway links. Provisional protein classes and unassigned compartments remain marked; `_extraction.reviewed=true` is accepted only after the Agent compares the draft with the originals. Unreviewed extraction and unassigned compartments prevent `complete` status, but still leave honest partial SVG/PDF/PNG artifacts for inspection.
+
+The full call uses only files available at runtime. It writes intermediate `brief.json`, `graph.json`, `entities.json`, `edges.json`, `legend_encoding.json`, then editable `figure.svg`, real exports when a renderer is available, and `result.json`. An optional `--work-dir` defaults to `/app/work` when writable and otherwise to `<out>/work`. No network, external API, LLM service, login, or persistent user state is used.
 
 ## Required resources and degradation
 
