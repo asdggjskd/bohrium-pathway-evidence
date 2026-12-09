@@ -125,7 +125,9 @@ def verify_layout(graph: dict[str, Any]) -> list[dict[str, Any]]:
     outside_zone = []
     zone_map = {str(zone.get("id")): zone for zone in graph.get("zones", [])}
     for entity in entities:
-        if entity.get("transmembrane") or entity.get("kind") == "compartment":
+        if entity.get("transmembrane") or entity.get("kind") == "compartment" or entity.get("compartment") == "membrane":
+            # Membrane-associated but not explicitly transmembrane entities may sit on the band;
+            # only declared transmembrane entities must cross both leaflets (checked above).
             continue
         zone = zone_map.get(str(entity.get("compartment")))
         if not zone:
