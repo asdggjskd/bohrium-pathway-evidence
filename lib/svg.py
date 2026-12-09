@@ -243,7 +243,10 @@ def _anchor_pair(source: dict[str, Any], target: dict[str, Any]) -> tuple[float,
 
 def _edge_geometry(edge: dict[str, Any], source: dict[str, Any], target: dict[str, Any], width: float, gutter: float) -> tuple[str, float, float]:
     sx, sy, tx, ty = _anchor_pair(source, target)
-    feedback = bool(edge.get("feedback")) or target.get("_zone_index", 0) < source.get("_zone_index", 0)
+    feedback = bool(edge.get("feedback")) or (
+        source.get("compartment") != "unassigned" and target.get("compartment") != "unassigned"
+        and target.get("_zone_index", 0) < source.get("_zone_index", 0)
+    )
     if feedback and abs(source["y"] - target["y"]) < 24:
         # Same-zone feedback arches above the row instead of crossing intermediate nodes.
         sx = source["x"]
@@ -430,10 +433,13 @@ def render_svg(graph: dict[str, Any], template: dict[str, Any], font: dict[str, 
             continue
         style = encoding["edge_styles"].get(edge.get("kind"), {})
         sx, sy, tx, ty = _anchor_pair(source, target)
+        feedback = bool(edge.get("feedback")) or (
+            source.get("compartment") != "unassigned" and target.get("compartment") != "unassigned"
+            and target.get("_zone_index", 0) < source.get("_zone_index", 0)
+        )
         d, label_x, label_y = _edge_geometry(edge, source, target, width, width - 34)
-        if style.get("path") == "wave" and not edge.get("feedback") and target.get("_zone_index", 0) >= source.get("_zone_index", 0):
+        if style.get("path") == "wave" and not feedback:
             d = _wave_path(sx, sy, tx, ty)
-        feedback = bool(edge.get("feedback")) or target.get("_zone_index", 0) < source.get("_zone_index", 0)
         if feedback and abs(source["y"] - target["y"]) < 24:
             tx, ty, ux, uy = target["x"], target["y"] - target["height"] / 2, 0, 1
         elif feedback:
@@ -446,6 +452,7 @@ def render_svg(graph: dict[str, Any], template: dict[str, Any], font: dict[str, 
         if edge.get("label"):
             label = str(edge["label"])
             lw = measure_text(label, 15, font.get("path")) + 12
+            label_x = max(60 + lw / 2, min(width - 60 - lw / 2, label_x))
             label_parts.append(f'<rect id="edge-label-bg-{_esc(edge_id)}" x="{_num(label_x-lw/2)}" y="{_num(label_y-17)}" width="{_num(lw)}" height="22" rx="5" fill="#ffffff" fill-opacity="0.94"/>')
             label_parts.append(f'<text id="edge-label-{_esc(edge_id)}" x="{_num(label_x)}" y="{_num(label_y)}" text-anchor="middle" font-family="{_esc(family)}, Arial, sans-serif" font-size="15" fill="#435363">{_esc(label)}</text>')
     parts.append("</g>")
