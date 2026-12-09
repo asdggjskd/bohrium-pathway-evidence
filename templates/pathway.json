@@ -19,7 +19,7 @@
   "edge_styles": {
     "activate": {"stroke": "#2166ac", "width": 2.6, "dash": null, "terminal": "arrow", "path": "straight"},
     "inhibit": {"stroke": "#b2182b", "width": 2.8, "dash": null, "terminal": "tee", "path": "straight"},
-    "bind": {"stroke": "#4d4d4d", "width": 2.2, "dash": "3,3", "terminal": "none", "path": "straight"},
+    "bind": {"stroke": "#4d4d4d", "width": 2.2, "dash": null, "terminal": "none", "path": "straight"},
     "modify": {"stroke": "#7b3294", "width": 2.6, "dash": null, "terminal": "arrow", "path": "wave"},
     "transport": {"stroke": "#008837", "width": 4.2, "dash": "10,6", "terminal": "arrow", "path": "straight"}
   },
