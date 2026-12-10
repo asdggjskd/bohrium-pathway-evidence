@@ -22,6 +22,7 @@ For a source-preserving edit, set `mode=edit`, retain the existing `base_svg`, d
 - Use only activate/inhibit/bind/modify/transport edges with existing endpoints. Generate legend and marks from one encoding table, with shape as well as color.
 - Membrane-spanning geometry crosses the membrane band. No unsupported relation, quantity, clone of a gene as a protein, or silently normalized label is allowed.
 - Evidence quotes must be recoverable at their cited source/page/field; quantitative values must occur in their evidence. Preserve text, layers, and IDs in SVG and export a real nonblank PDF/PNG.
+- Dense create-mode graphs wrap automatically at four nodes per row in ordinary zones. Inspect edge routes and label placement; explicit coordinates are escape hatches, not a license to alter source nomenclature or silently move confirmed biology.
 - Missing required input means `blocked`; failed validation or export means `incomplete`. Keep valid partial artifacts and the exact reason. Fonts/renderers use only the recorded fallbacks in `METHOD.md`.
 
 See `METHOD.md` for the intermediate representation, source-edit contract, degradation chain, examples, maintenance, and density limits. `examples/` contains only a marked synthetic fixture, never a formal case answer.
