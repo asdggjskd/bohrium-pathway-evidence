@@ -37,7 +37,7 @@ Evidence accepts `source`, `page`, `row`, `field`, and `quote`; at least one sou
 
 `legend_encoding.json` maps visual channels to graph data fields. Entity shape and font style encode entity kind; line/terminal encoding maps edge kind. Numeric expression can drive node fill, evidence strength can drive edge width, and an explicit numeric entity field can drive node size only when supplied. Missing values use a disclosed neutral style. Legend entries are generated from this table, never separately hand-authored.
 
-SVG groups are named `background`, `zones`, `edges`, `nodes`, `labels`, and `legend`; every principal mark has an ID and text remains `<text>`. Coordinates are computed before serialization. Fonts use the selected runtime family with generic fallbacks. No raster is embedded in generated pathway SVG.
+SVG groups are named `background`, `zones`, `edges`, `nodes`, `labels`, and `legend`; every principal mark has an ID and text remains `<text>`. Coordinates are computed before serialization. In create mode, ordinary zones place at most four automatic nodes per row and grow vertically rather than widening indefinitely; the membrane band remains single-row for source-faithful transmembrane geometry. Explicit coordinates are preserved. Edge labels move deterministically away from node boxes and earlier labels, while validation reports residual canvas, node, or label overlap. Fonts use the selected runtime family with generic fallbacks. No raster is embedded in generated pathway SVG.
 
 ## Source-preserving edits
 
@@ -60,4 +60,4 @@ Check the reported statuses, nonblank preview, five edge encodings, evidence rec
 
 ## Limitations
 
-The tool does not replace biological interpretation, ontology lookup, statistical analysis, or manual review of complex notation. PDF extraction quality depends on the supplied document and available tools. Dense graphs may require explicit coordinates. Office formats and images are not treated as editable SVG sources.
+The tool does not replace biological interpretation, ontology lookup, statistical analysis, or manual review of complex notation. PDF extraction quality depends on the supplied document and available tools. Dense graphs wrap automatically, but highly nonplanar routes or ambiguous placement may still require explicit coordinates and visual review. Office formats and images are not treated as editable SVG sources.
