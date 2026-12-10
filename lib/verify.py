@@ -140,10 +140,13 @@ def verify_layout(graph: dict[str, Any]) -> list[dict[str, Any]]:
     checks.append(check("entities remain inside declared compartments", not outside_zone, f"Outside={outside_zone}"))
     crowded = []
     for zone in graph.get("zones", []):
+        role = str(zone.get("role", zone.get("id", "custom")))
         count = sum(1 for item in entities if item.get("compartment") == zone.get("id"))
-        if count > 6 and not all("x" in item and "y" in item for item in entities if item.get("compartment") == zone.get("id")):
-            crowded.append({"zone": zone.get("id"), "count": count})
-    checks.append(check("automatic layout density", not crowded, f"Zones above six automatic entities require reviewed coordinates: {crowded}."))
+        automatic_rows = int(zone.get("_automatic_rows", 0) or 0)
+        row_limit = int(zone.get("_row_size_limit", 0) or 0)
+        if role != "membrane" and automatic_rows and (row_limit > 4 or (count > row_limit and automatic_rows < 2)):
+            crowded.append({"zone": zone.get("id"), "count": count, "automatic_rows": automatic_rows, "row_limit": row_limit})
+    checks.append(check("automatic layout density", not crowded, f"Ordinary zones use at most four automatic nodes per row and grow vertically; invalid row partitions={crowded}."))
     return checks
 
 
@@ -186,6 +189,38 @@ def verify_svg(svg: Path, graph: dict[str, Any]) -> list[dict[str, Any]]:
         checks.append(check("SVG gene/protein font styles match entity kinds", not face_errors, f"Invalid labels={face_errors}"))
         legend = by_id.get("legend")
         checks.append(check("legend generated from encoding table", legend is not None and legend.get("data-generated-from") == "legend_encoding.json", "Legend group carries its encoding provenance."))
+        label_boxes: list[tuple[str, tuple[float, float, float, float]]] = []
+        for element_id, element in by_id.items():
+            if not str(element_id).startswith("edge-label-bg-"):
+                continue
+            try:
+                x, y = float(element.get("x", "")), float(element.get("y", ""))
+                w, h = float(element.get("width", "")), float(element.get("height", ""))
+                label_boxes.append((str(element_id), (x, y, x + w, y + h)))
+            except (TypeError, ValueError):
+                checks.append(check("edge label geometry numeric", False, f"Invalid label background: {element_id}."))
+        canvas_width = float(graph.get("canvas", {}).get("width", 0))
+        canvas_height = float(graph.get("canvas", {}).get("height", 0))
+        outside = [name for name, box in label_boxes if box[0] < 0 or box[1] < 0 or box[2] > canvas_width or box[3] > canvas_height]
+        checks.append(check("edge labels inside canvas", not outside, f"Outside={outside}."))
+        def overlapping(a: tuple[float, float, float, float], b: tuple[float, float, float, float]) -> bool:
+            return min(a[2], b[2]) - max(a[0], b[0]) > 1 and min(a[3], b[3]) - max(a[1], b[1]) > 1
+        label_collisions = []
+        for index, (name_a, box_a) in enumerate(label_boxes):
+            for name_b, box_b in label_boxes[index + 1:]:
+                if overlapping(box_a, box_b):
+                    label_collisions.append([name_a, name_b])
+        checks.append(check("edge labels do not overlap each other", not label_collisions, f"Collisions={label_collisions}."))
+        node_collisions = []
+        for entity in graph.get("entities", []):
+            try:
+                node_box = (float(entity["x"]) - float(entity["width"]) / 2, float(entity["y"]) - float(entity["height"]) / 2, float(entity["x"]) + float(entity["width"]) / 2, float(entity["y"]) + float(entity["height"]) / 2)
+            except (KeyError, TypeError, ValueError):
+                continue
+            for label_name, label_box in label_boxes:
+                if overlapping(label_box, node_box):
+                    node_collisions.append([label_name, entity.get("id")])
+        checks.append(check("edge labels do not cover nodes", not node_collisions, f"Collisions={node_collisions}."))
     return checks
 
 
