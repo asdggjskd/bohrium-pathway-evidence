@@ -114,10 +114,31 @@ def prepare_layout(graph: dict[str, Any], template: dict[str, Any], font: dict[s
                 entity["width"] *= scale_factor
                 entity["height"] *= scale_factor
         per_zone.setdefault(str(entity.get("compartment")), []).append(entity)
+    # Automatic nodes wrap within ordinary compartments instead of forcing one very wide row.
+    # True transmembrane entities remain in the single membrane band. Explicit coordinates win.
+    zone_rows: dict[str, list[list[dict[str, Any]]]] = {}
+    zone_gutters: dict[str, float] = {}
+    row_units: dict[str, list[float]] = {}
+    for zone in zones:
+        zone_id = str(zone.get("id"))
+        role = str(zone.get("role", zone_id))
+        automatic = [item for item in per_zone.get(zone_id, []) if item.get("x") is None and item.get("y") is None]
+        row_limit = 1000000 if role == "membrane" else 4
+        rows = [automatic[start:start + row_limit] for start in range(0, len(automatic), row_limit)]
+        zone_rows[zone_id] = rows
+        zone_gutters[zone_id] = max(200.0, measure_text(str(zone.get("label", zone_id)), 16, font_path) + 76)
+        row_units[zone_id] = [1.0] if role == "membrane" and rows else [max(float(item["height"]) for item in row) + 32 for row in rows]
+        zone["_automatic_rows"] = len(rows)
+        zone["_row_size_limit"] = row_limit
     required_width = width
-    for members in per_zone.values():
-        needed = 200 + 120 + sum(float(item["width"]) for item in members) + max(0, len(members) - 1) * 48
-        required_width = max(required_width, needed)
+    for zone in zones:
+        zone_id = str(zone.get("id"))
+        for row in zone_rows[zone_id]:
+            used = sum(float(item["width"]) for item in row) + max(0, len(row) - 1) * 48
+            required_width = max(required_width, zone_gutters[zone_id] + 120 + used)
+        for entity in per_zone.get(zone_id, []):
+            if entity.get("x") is not None:
+                required_width = max(required_width, float(entity["x"]) + float(entity["width"]) / 2 + 80)
     width = required_width
     title_height = 96.0
     legend_height = 290.0
@@ -126,31 +147,43 @@ def prepare_layout(graph: dict[str, Any], template: dict[str, Any], font: dict[s
     total = sum(default_heights) or available_zone_height
     scale = available_zone_height / total
     for index, zone in enumerate(zones):
-        role = str(zone.get("role", zone.get("id", "custom")))
-        band_height = default_heights[index] * scale
-        if role == "membrane":
-            band_height = max(62, band_height)
-        else:
-            band_height = max(90, band_height)
+        zone_id = str(zone.get("id"))
+        role = str(zone.get("role", zone_id))
+        # Dense graphs grow the canvas vertically; never shrink a populated zone back below its rows.
+        band_height = max(62 if role == "membrane" else 90, default_heights[index] * scale)
+        if zone_rows[zone_id] and role != "membrane":
+            band_height = max(band_height, sum(row_units[zone_id]) + 24)
         zone["_height"] = band_height
-    actual_total = sum(zone["_height"] for zone in zones)
-    if actual_total > available_zone_height:
-        correction = available_zone_height / actual_total
-        for zone in zones:
-            zone["_height"] *= correction
     y = title_height
     for index, zone in enumerate(zones):
+        zone_id = str(zone.get("id"))
         zone["_index"] = index
         zone["_y"] = y
-        members = per_zone.get(str(zone.get("id")), [])
-        gap = 48.0
-        used = sum(float(item["width"]) for item in members) + max(0, len(members) - 1) * gap
-        cursor = max(200.0, (width - used) / 2)
+        members = per_zone.get(zone_id, [])
         for member in members:
-            member["x"] = float(member["x"]) if member.get("x") is not None else cursor + member["width"] / 2
-            member["y"] = float(member["y"]) if member.get("y") is not None else y + zone["_height"] / 2
             member["_zone_index"] = index
-            cursor += member["width"] + gap
+        rows = zone_rows[zone_id]
+        units = row_units[zone_id]
+        free = max(0.0, zone["_height"] - 24 - sum(units))
+        extra = free / len(units) if units else 0.0
+        row_top = y + 12
+        for row_index, row in enumerate(rows):
+            row_height = units[row_index] + extra
+            row_center = row_top + row_height / 2
+            gap = 48.0
+            used = sum(float(item["width"]) for item in row) + max(0, len(row) - 1) * gap
+            cursor = max(zone_gutters[zone_id], (width - used) / 2)
+            for member in row:
+                member["x"] = cursor + member["width"] / 2
+                member["y"] = row_center
+                cursor += member["width"] + gap
+            row_top += row_height
+        for member in members:
+            # Preserve every explicit source coordinate even when validation later finds an invalid placement.
+            if member.get("x") is not None:
+                member["x"] = float(member["x"])
+            if member.get("y") is not None:
+                member["y"] = float(member["y"])
         y += zone["_height"]
     graph["canvas"]["width"] = width
     graph["canvas"]["height"] = max(height, y + legend_height + 30)
@@ -289,6 +322,42 @@ def _wave_path(sx: float, sy: float, tx: float, ty: float) -> str:
     return "M " + " L ".join(f"{_num(x)} {_num(y)}" for x, y in points)
 
 
+def _intersection_area(a: tuple[float, float, float, float], b: tuple[float, float, float, float], padding: float = 0.0) -> float:
+    width = min(a[2], b[2] + padding) - max(a[0], b[0] - padding)
+    height = min(a[3], b[3] + padding) - max(a[1], b[1] - padding)
+    return max(0.0, width) * max(0.0, height) if width > 0 and height > 0 else 0.0
+
+
+def _position_edge_label(
+    x: float, y: float, label_width: float, canvas_width: float,
+    plot_top: float, plot_bottom: float,
+    node_boxes: list[tuple[float, float, float, float]],
+    placed: list[tuple[float, float, float, float]],
+) -> tuple[float, float]:
+    """Place a label near its edge while avoiding nodes and previous labels deterministically."""
+    half = label_width / 2
+    base_x = max(60 + half, min(canvas_width - 60 - half, x))
+    base_y = max(plot_top + 25, min(plot_bottom - 13, y))
+    candidates = [(base_x, base_y)]
+    for step in range(1, 9):
+        dy, dx = 28 * step, 56 * step
+        for offset_y, offset_x in ((dy, 0), (-dy, 0), (0, dx), (0, -dx), (dy, dx), (dy, -dx), (-dy, dx), (-dy, -dx)):
+            candidate_x = max(60 + half, min(canvas_width - 60 - half, base_x + offset_x))
+            candidate_y = max(plot_top + 25, min(plot_bottom - 13, base_y + offset_y))
+            if (candidate_x, candidate_y) not in candidates:
+                candidates.append((candidate_x, candidate_y))
+    def penalty(candidate: tuple[float, float]) -> tuple[float, float, float, float]:
+        candidate_x, candidate_y = candidate
+        box = (candidate_x - half, candidate_y - 17, candidate_x + half, candidate_y + 5)
+        node_penalty = sum(_intersection_area(box, node, 5) for node in node_boxes)
+        label_penalty = sum(_intersection_area(box, other, 4) for other in placed)
+        distance = (candidate_x - x) ** 2 + (candidate_y - y) ** 2
+        return node_penalty * 100 + label_penalty * 10, node_penalty, label_penalty, distance
+    best = min(candidates, key=penalty)
+    placed.append((best[0] - half, best[1] - 17, best[0] + half, best[1] + 5))
+    return best
+
+
 def _explicit_terminal(element_id: str, terminal: str, tx: float, ty: float, ux: float, uy: float, color: str) -> str:
     """Draw arrow/tee geometry explicitly so renderers without SVG marker support remain faithful."""
     length = math.hypot(ux, uy)
@@ -425,6 +494,8 @@ def render_svg(graph: dict[str, Any], template: dict[str, Any], font: dict[str, 
     parts.append("</g>")
     parts.append('<g id="edges" fill="none" stroke-linecap="round" stroke-linejoin="round">')
     label_parts = ['<g id="edge-labels">']
+    node_boxes = [(item["x"] - item["width"] / 2, item["y"] - item["height"] / 2, item["x"] + item["width"] / 2, item["y"] + item["height"] / 2) for item in entities.values()]
+    placed_label_boxes: list[tuple[float, float, float, float]] = []
     for index, edge in enumerate(graph.get("edges", []), start=1):
         edge_id = str(edge.get("id") or f"edge-{index}")
         edge["id"] = edge_id
@@ -452,7 +523,7 @@ def render_svg(graph: dict[str, Any], template: dict[str, Any], font: dict[str, 
         if edge.get("label"):
             label = str(edge["label"])
             lw = measure_text(label, 15, font.get("path")) + 12
-            label_x = max(60 + lw / 2, min(width - 60 - lw / 2, label_x))
+            label_x, label_y = _position_edge_label(label_x, label_y, lw, width, geom["title_height"], geom["legend_y"] - 18, node_boxes, placed_label_boxes)
             label_parts.append(f'<rect id="edge-label-bg-{_esc(edge_id)}" x="{_num(label_x-lw/2)}" y="{_num(label_y-17)}" width="{_num(lw)}" height="22" rx="5" fill="#ffffff" fill-opacity="0.94"/>')
             label_parts.append(f'<text id="edge-label-{_esc(edge_id)}" x="{_num(label_x)}" y="{_num(label_y)}" text-anchor="middle" font-family="{_esc(family)}, Arial, sans-serif" font-size="15" fill="#435363">{_esc(label)}</text>')
     parts.append("</g>")
